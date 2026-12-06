@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "split-editor"
+version = "0.1.0"
+description = "Side-by-side file editor that shows every change. Bengali, Arabic and English aware."
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = ["PySide6"]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[project.scripts]
+split-editor = "split_editor.app:main"
+
+[tool.setuptools.packages.find]
+include = ["split_editor*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]

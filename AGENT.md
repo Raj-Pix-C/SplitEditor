@@ -1,4 +1,4 @@
-# agent.md — guide for AI coding agents and contributors
+# AGENT.md — guide for AI coding agents and contributors
 
 This file tells you how this project is built, what must not break, and how to extend it. Read it fully before changing code.
 
@@ -6,7 +6,7 @@ This file tells you how this project is built, what must not break, and how to e
 
 **Split File Editor**: a PySide6 (Qt) desktop **app**. Left pane = original file (read-only), right pane = editable copy, with a live diff, paging, find/replace and format validation for `.txt .csv .json .xml`. It must handle **Bengali, Arabic and English** text correctly.
 
-Current state: a single file, `split_editor.py`. Direction: a structured Python package (see §11). New logic should be easy to move into `core/` or `formats/`.
+Current state: a structured Python package, `split_editor/`, with `core/`, `formats/` and `ui/` (see §11). Increments 2 and 3 below are **not implemented yet**. New logic that doesn't need a widget belongs in `core/` or `formats/`.
 
 **Upcoming work, in this order** (details in §7 and §8):
 1. **Increment 2: Welcome screen** (max 5 seconds) listing the supported file types, with Markdown tagged as coming next.
@@ -17,10 +17,10 @@ Do these as separate changes. Don't ship Markdown inside the welcome-screen chan
 ## 2. Commands
 
 ```bash
-pip install PySide6 pytest ruff
-python split_editor.py [file]      # run
-pytest                             # tests (once tests/ exists)
-ruff check .                       # lint
+pip install -e ".[dev]"            # PySide6 + pytest + ruff, editable install
+python -m split_editor [file]      # run (or the `split-editor` command after install)
+pytest                             # tests
+ruff check .                       # lint (config in pyproject.toml)
 ```
 
 Linux without display / CI: `QT_QPA_PLATFORM=offscreen pytest`.
@@ -40,6 +40,8 @@ UI (Qt widgets)  →  formats (validators, specs)  →  core (pure logic)
 | `ui`      | `PaneEdit`, `SplitEditor`, find panel, dialogs, (new) welcome screen, rendered Markdown view                                                                                    | Only layer allowed to touch Qt.                        |
 
 If you write new logic inside `SplitEditor` that doesn't need a widget, put it in a pure function instead.
+
+`tests/test_architecture.py` enforces this: `core/` may not import Qt, `formats/` or `ui/`, and `formats/` may not import Qt or `ui/`. If that test fails, the fix is moving code, not editing the test.
 
 ## 4. Data model and invariants (do not break)
 
@@ -101,7 +103,7 @@ Plus a small muted footer line: "Click or press any key to start".
 - A single-shot `QTimer(5000)` starts when the widget is first shown. Hard maximum 5 s.
 - Click, any key, or Esc ends it early.
 - It emits a `finished` signal **exactly once** (guard with a flag), because the timer and a click can race. Stop the timer on early close.
-- On `finished`: show `SplitEditor`. **If a file path was passed on the command line, load it after the main window is shown** (`QTimer.singleShot(0, ...)`). Loading during the splash would block the event loop and break the 5-second maximum.
+- Wire it in `app.py`: on `finished`, show `SplitEditor`. **If a file path was passed on the command line, load it after the main window is shown** (`QTimer.singleShot(0, ...)`). Loading during the splash would block the event loop and break the 5-second maximum.
 - Same font stack as the editor (§5). No images or animations, to keep it simple and fast.
 
 **The format list comes from the registry, not hard-coded text:**
@@ -113,7 +115,7 @@ Plus a small muted footer line: "Click or press any key to start".
 - [ ] Appears on launch and closes by itself within 5 s.
 - [ ] Click and keypress dismiss it, and the main window appears once, never twice.
 - [ ] Lists Text, CSV, JSON, XML, plus Markdown tagged "coming in the next update", before the Markdown increment.
-- [ ] `python split_editor.py file.txt` shows the welcome screen, then opens the file.
+- [ ] `python -m split_editor file.txt` shows the welcome screen, then opens the file.
 - [ ] Offscreen test: build the widget, assert the text contains each registry name, fire the timer, assert `finished` emitted once.
 
 ## 8. Increment 3: Markdown support
@@ -167,23 +169,23 @@ Plus a small muted footer line: "Click or press any key to start".
 ## 9. Conventions
 
 - Python 3.9+ compatible syntax (no `match`, no `X | Y` type unions at runtime without `from __future__ import annotations`).
-- Formatting and lint: `ruff`. Line length around 110.
+- Lint: `ruff check .` (rules and line length 110 are set in `pyproject.toml`). Moves between modules keep code verbatim, so don't run a repo-wide `ruff format` as part of a refactor.
 - Pure functions get docstrings that state **inputs, outputs and edge cases**, as the current ones do.
 - UI strings are plain English literals for now. Keep them in one place per dialog so they can be translated later. The welcome script counts as one of those places.
-- Colours are module constants (`LEFT_CHAR_COLOR`, …). Don't inline hex values in widgets.
+- Colours and font stacks are module constants in `ui/theme.py` (`LEFT_CHAR_COLOR`, `FONT_CANDIDATES`, …). Don't inline hex values in widgets.
 - Keep the two documented extension points named: **#1 format registry**, **#2 `compute_diff`**. If you add more, document them in this file.
 - No new dependencies without a strong reason. Currently the app needs only PySide6 and the standard library.
 - Set `QApplication.setApplicationName` / `setOrganizationName` when settings persistence is added, so `QSettings` is stable.
 
 ## 10. Common tasks — how to do them right
 
-**Add a file format**: write a validator (§6), add one entry to `FORMATS`, add tests (valid, invalid with position, empty, Bengali content). The welcome list and file dialogs update automatically.
+**Add a file format**: write a validator (§6) in its own module under `formats/` (import `ValidationError` from `.errors`, not from `registry`, to avoid a circular import), add one entry to `FORMATS` in `formats/registry.py`, add tests in `tests/test_formats.py` (valid, invalid with position, empty, Bengali content). The welcome list and file dialogs update automatically.
 
-**Add a toolbar control**: build it in `_build_ui`, connect with the `button()` helper style, and make sure it's a no-op when `not self.loaded`.
+**Add a toolbar control**: build it in `SplitEditor._build_ui` (`ui/main_window.py`), connect with the `button()` helper style, and make sure it's a no-op when `not self.loaded`.
 
-**Change diff behaviour**: edit only `compute_diff`. It must keep returning `(ops, left_ranges, right_ranges)` with ranges as **code-point offsets** into the joined lines. `_refresh_diff` and `restore_line` depend on that contract. `MAX_CHAR_DIFF` exists to keep huge replaced blocks from freezing the UI.
+**Change diff behaviour**: edit only `compute_diff` in `core/diff.py`. It must keep returning `(ops, left_ranges, right_ranges)` with ranges as **code-point offsets** into the joined lines. `_refresh_diff` and `restore_line` depend on that contract. `MAX_CHAR_DIFF` exists to keep huge replaced blocks from freezing the UI.
 
-**Add a find/replace option**: add the checkbox in `_build_find_panel`, connect `toggled` to `_on_find_changed`, thread it through `build_pattern` / `scan` / `apply_replace`, and keep live highlighting (`_find_selections`) consistent with bulk behaviour.
+**Add a find/replace option** (all in `ui/find_panel.py`, which is the `FindReplaceMixin` that `SplitEditor` inherits): add the checkbox in `_build_find_panel`, connect `toggled` to `_on_find_changed`, thread it through `build_pattern` / `scan` / `apply_replace`, and keep live highlighting (`_find_selections`) consistent with bulk behaviour.
 
 **Add a bulk operation**: it must go through `_apply_bulk` so it is recorded in `_bulk_history` and undoable. Operate on `edited_chunks` per page and use `_run_pages` for progress and cancel.
 
@@ -191,21 +193,47 @@ Plus a small muted footer line: "Click or press any key to start".
 
 **Add a renderer for another format**: set `renderer` on its `FormatSpec`. The toggle logic keys off `renderer`, not off the extension.
 
-## 11. Planned structure (target for refactors)
+## 11. Structure
+
+Current layout (the package split is done; code was moved verbatim from the old single-file `split_editor.py`):
 
 ```
 split_editor/
-  __main__.py  app.py                      # app.py: QApplication, welcome → main window
-  core/     text.py encoding.py diff.py paging.py search.py markdown.py   # no Qt
-  formats/  registry.py txt.py csv_.py json_.py xml_.py md.py
-  ui/       main_window.py pane.py markdown_view.py find_panel.py welcome.py theme.py
-tests/      test_text.py test_diff.py test_paging.py test_search.py test_formats.py test_markdown.py
+  __main__.py            # python -m split_editor
+  app.py                 # main(): QApplication, main window, command-line file
+  core/                  # no Qt
+    text.py              # split_lines, _joins, _clusters, normalize_newlines, ASTRAL_RE
+    encoding.py          # ENCODINGS, detect_encoding
+    diff.py              # compute_diff (extension point #2), restore_line, MAX_CHAR_DIFF
+    paging.py            # rechunk, _map_boundary, PAGE_SIZES, DEFAULT_PAGE_SIZE
+    search.py            # build_pattern, scan, apply_replace, cluster_safe, _word_class
+  formats/               # no Qt
+    errors.py            # ValidationError
+    txt.py csv_.py json_.py xml_.py   # one _validate_* each
+    registry.py          # FORMATS (extension point #1), QT_FILTER; re-exports ValidationError
+  ui/
+    theme.py             # colours, FONT_CANDIDATES, FALLBACK_FONTS
+    pane.py              # PaneEdit
+    find_panel.py        # FindReplaceMixin: find/replace/bulk delete (methods of SplitEditor)
+    main_window.py       # SplitEditor: panes, paging, diff, validation, file handling
+tests/                   # test_text, test_encoding, test_diff, test_paging, test_search,
+                         # test_formats, test_architecture, test_ui (offscreen smoke)
 pyproject.toml
 ```
 
-When refactoring, **move code without changing behaviour** in one commit, then change behaviour in another. Don't rename public function names during the move. Give `SplitEditor` a thin controller role. State such as `orig_lines`, `edited_chunks` and `page` could later move into a plain `Document` class in `core/` (no Qt) so it can be tested headlessly.
+`ValidationError` lives in `formats/errors.py` and not in `registry.py`, because `registry.py` imports the validators and the validators raise `ValidationError`. Importing it from `registry` still works for callers (re-export).
+
+**Still to add with the upcoming increments** (create them in the same change as the feature, never as empty stubs):
+- Increment 2: `ui/welcome.py`, `tests/test_welcome.py`
+- Increment 3: `core/markdown.py`, `formats/md.py`, `ui/markdown_view.py`, `tests/test_markdown.py`, and `FormatSpec` in `formats/registry.py` (§6)
+
+`SplitEditor` is `class SplitEditor(FindReplaceMixin, QMainWindow)`. The mixin is plain Python and reaches host state through `self` (`loaded`, `page`, `edited_chunks`, `right`, `_timer`, `_sync_model`, `_refresh_diff`, `_range_selections`, `_goto`, `_n_pages`, `_orig_chunk`, `_replace_right`, `_dirty`, `_bulk_history`). Keep those names stable, or update the mixin in the same change.
+
+When refactoring, **move code without changing behaviour** in one commit, then change behaviour in another. Don't rename public function names during the move. A good check for a pure move: parse the old and new code with `ast` and compare each function body. Next refactor step: give `SplitEditor` a thin controller role. State such as `orig_lines`, `edited_chunks` and `page` could later move into a plain `Document` class in `core/` (no Qt) so it can be tested headlessly.
 
 ## 12. Testing expectations
+
+`tests/` exists and covers everything below except Markdown and the welcome screen (those arrive with their increments). Add to the matching file when you change behaviour.
 
 - **`core/` and `formats/`**: pytest, no Qt, no display. Cover the following:
   - `split_lines`: empty text, no trailing newline, only newlines.
@@ -258,14 +286,13 @@ When refactoring, **move code without changing behaviour** in one commit, then c
 - [ ] Tests added or updated, and `pytest` and `ruff check .` pass.
 - [ ] No new UI-thread stalls on a large file (about 100k lines).
 - [ ] The relevant acceptance list (§7 or §8) is fully ticked.
-- [ ] `README.md` and `agent.md` updated if user-visible behaviour or structure changed.
+- [ ] `README.md` and `AGENT.md` updated if user-visible behaviour or structure changed.
 
 ## 16. Roadmap pointer
 
-The canonical roadmap lives in `README.md`. Order of work for an agent:
+The canonical roadmap lives in `README.md`. Order of work for an agent (the package split and `core/` + `formats/` tests are already done):
 1. **Welcome screen** (§7).
 2. **Markdown support + left-pane toggle** (§8).
-3. Extract `core/` and `formats/` with tests (unlocks everything else).
-4. In-place Save with atomic write.
-5. Worker threads for validation and search.
-6. Persist settings with `QSettings`, including the left-pane mode.
+3. In-place Save with atomic write.
+4. Worker threads for validation and search.
+5. Persist settings with `QSettings`, including the left-pane mode.

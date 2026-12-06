@@ -90,6 +90,8 @@ Things to know:
 - PySide6
 
 ```bash
+pip install -e .          # installs PySide6 and the `split-editor` command
+# or just the dependency:
 pip install PySide6
 ```
 
@@ -102,10 +104,10 @@ sudo apt install libxcb-cursor0
 ## Run
 
 ```bash
-python split_editor.py [path/to/file]
+python -m split_editor [path/to/file]
+# after `pip install -e .` you can also run:
+split-editor [path/to/file]
 ```
-
-> After the planned package split (see [Roadmap](#roadmap)): `python -m split_editor [file]`
 
 If you pass a file on the command line, it opens right after the welcome screen closes.
 
@@ -144,24 +146,34 @@ If you pass a file on the command line, it opens right after the welcome screen 
 - Diffs use `difflib.SequenceMatcher` on lines, refined to grapheme-like clusters for changed blocks.
 - Qt counts text positions in UTF-16 units while Python counts code points, so conversion helpers are used wherever the two meet (emoji and other astral characters).
 
-See `agent.md` for the full architecture and invariants.
+See `AGENT.md` for the full architecture and invariants.
 
 ## Adding a file format
 
 Add a validator that takes the full text, returns a short status string, and raises `ValidationError(msg, line, col)` on failure:
 
 ```python
+# split_editor/formats/toml_.py
+import tomllib
+
+from .errors import ValidationError
+
+
 def _validate_toml(text):
     try:
         tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
         raise ValidationError(str(exc))
     return "valid TOML"
-
-FORMATS[".toml"] = FormatSpec("TOML", _validate_toml)
 ```
 
-The Open/Save dialogs and the welcome-screen list pick up the new extension automatically. A format can optionally provide a `renderer` (as Markdown will) to get the left-pane *Rendered* toggle.
+Then register it with one line in `split_editor/formats/registry.py`:
+
+```python
+FORMATS[".toml"] = ("TOML", _validate_toml)
+```
+
+The Open/Save dialogs pick up the new extension automatically (and so will the welcome-screen list once it exists). When Markdown ships, entries become `FormatSpec(name, validate, renderer=None)`, and a format that sets a `renderer` (as Markdown will) gets the left-pane *Rendered* toggle.
 
 ## Known limitations
 
@@ -184,8 +196,8 @@ The Open/Save dialogs and the welcome-screen list pick up the new extension auto
 - [ ] Welcome screen drops the "coming in the next update" tag
 
 **Near term**
-- [ ] Split into a package (`core/`, `formats/`, `ui/`) with no Qt imports in `core/`
-- [ ] Unit tests for all pure logic (`pytest`)
+- [x] Split into a package (`core/`, `formats/`, `ui/`) with no Qt imports in `core/`
+- [x] Unit tests for all pure logic (`pytest`), plus an offscreen UI smoke test
 - [ ] In-place **Save** with atomic write and optional `.bak`
 - [ ] Persist settings (font, page size, last folder, window geometry, left-pane mode) via `QSettings`
 - [ ] Recent files menu
@@ -212,48 +224,49 @@ The Open/Save dialogs and the welcome-screen list pick up the new extension auto
 Current:
 
 ```
-split_editor.py        # single-file app (logic + UI)
-```
-
-Planned:
-
-```
 split_editor/
 ├── __main__.py        # python -m split_editor
-├── app.py             # QApplication bootstrap, welcome screen, CLI args
+├── app.py             # QApplication bootstrap, command-line file
 ├── core/              # pure Python, NO Qt imports
 │   ├── text.py        # split_lines, clusters, newline normalisation
 │   ├── encoding.py    # detect_encoding, ENCODINGS
 │   ├── diff.py        # compute_diff, restore_line
-│   ├── paging.py      # rechunk, boundary mapping
-│   ├── search.py      # build_pattern, scan, apply_replace
-│   └── markdown.py    # fence detection, heading counts (no rendering)
-├── formats/
-│   ├── registry.py    # FORMATS, FormatSpec, ValidationError
-│   └── txt.py csv_.py json_.py xml_.py md.py
+│   ├── paging.py      # rechunk, boundary mapping, page sizes
+│   └── search.py      # build_pattern, scan, apply_replace
+├── formats/           # no Qt
+│   ├── errors.py      # ValidationError
+│   ├── registry.py    # FORMATS, QT_FILTER
+│   └── txt.py csv_.py json_.py xml_.py
 └── ui/
-    ├── main_window.py
-    ├── pane.py          # PaneEdit
-    ├── markdown_view.py # rendered left-pane widget
-    ├── find_panel.py
-    ├── welcome.py       # welcome screen
-    └── theme.py         # colours, fonts
-tests/
+    ├── main_window.py # SplitEditor
+    ├── pane.py        # PaneEdit
+    ├── find_panel.py  # find / replace / bulk delete (mixed into SplitEditor)
+    └── theme.py       # colours, fonts
+tests/                 # pytest: core, formats, architecture rules, UI smoke test
 pyproject.toml
 README.md
-agent.md
+AGENT.md
+```
+
+Added together with the upcoming increments:
+
+```
+split_editor/core/markdown.py        # fence detection, heading counts (no rendering)
+split_editor/formats/md.py           # Markdown validator (never raises)
+split_editor/ui/welcome.py           # welcome screen
+split_editor/ui/markdown_view.py     # rendered left-pane widget
 ```
 
 ## Development
 
 ```bash
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install PySide6 pytest ruff
-pytest
+pip install -e ".[dev]"      # PySide6, pytest, ruff
+pytest                       # on a machine without a display: QT_QPA_PLATFORM=offscreen pytest
 ruff check .
 ```
 
-Contributions should read `agent.md` first. It lists the invariants that are easy to break.
+Contributions should read `AGENT.md` first. It lists the invariants that are easy to break.
 
 ## License
 
