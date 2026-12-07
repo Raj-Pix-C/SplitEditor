@@ -6,13 +6,13 @@ This file tells you how this project is built, what must not break, and how to e
 
 **Split File Editor**: a PySide6 (Qt) desktop **app**. Left pane = original file (read-only), right pane = editable copy, with a live diff, paging, find/replace and format validation for `.txt .csv .json .xml`. It must handle **Bengali, Arabic and English** text correctly.
 
-Current state: a structured Python package, `split_editor/`, with `core/`, `formats/` and `ui/` (see §11). Increments 2 and 3 below are **not implemented yet**. New logic that doesn't need a widget belongs in `core/` or `formats/`.
+Current state: a structured Python package, `split_editor/`, with `core/`, `formats/` and `ui/` (see §11). Increment 2 (Welcome screen, §7) is **done**. Increment 3 (Markdown, §8) is **not implemented yet**. New logic that doesn't need a widget belongs in `core/` or `formats/`.
 
-**Upcoming work, in this order** (details in §7 and §8):
-1. **Increment 2: Welcome screen** (max 5 seconds) listing the supported file types, with Markdown tagged as coming next.
-2. **Increment 3: Markdown support**, including a left-pane toggle between the normal diff view and a rendered view.
+**Done:** Increment 2, the Welcome screen (max 5 seconds) listing the supported file types, with Markdown tagged as coming next (§7).
 
-Do these as separate changes. Don't ship Markdown inside the welcome-screen change.
+**Next:** Increment 3, Markdown support, including a left-pane toggle between the normal diff view and a rendered view (§8).
+
+Do increments as separate changes. Don't ship Markdown inside an unrelated change.
 
 ## 2. Commands
 
@@ -63,7 +63,7 @@ If you write new logic inside `SplitEditor` that doesn't need a widget, put it i
 - **Qt positions are UTF-16 code units. Python indices are code points.** They differ for astral characters (emoji, some CJK). Always convert with `_cp_to_pos` / `_pos_to_cp` / the `astral` + `bisect` logic in `_range_selections`. Never pass a Python index directly to `QTextCursor.setPosition`.
 - **Never cut inside a letter.** Highlights use `_clusters()` (simplified grapheme clusters). Search and replace use `cluster_safe()` when "Keep letters intact" is on. `_joins()` is the single definition of "continues the previous letter". Extend it there, not in callers.
 - **"Whole word" uses `_word_class()`**, which adds all combining marks (Mn, Mc, Me) plus ZWJ/ZWNJ to `\w`. Plain `\w` breaks on Bengali vowel signs and Arabic harakat.
-- Font fallback order lives in `FONT_CANDIDATES` / `FALLBACK_FONTS`. Keep a Bengali-capable family first. **Every text widget, including the welcome screen and the rendered Markdown view, must use the same font stack.**
+- Font fallback order lives in `FONT_CANDIDATES` / `FALLBACK_FONTS`. Keep a Bengali-capable family first. **Every text widget, including the welcome screen and the rendered Markdown view, must use the same font stack.** Get it from `font_families()` in `ui/theme.py` (the welcome screen already does).
 - **Test any text-handling change with Bengali conjuncts (ক্ষ), vowel signs (কি, বা), Arabic with harakat, mixed RTL/LTR, ZWJ/ZWNJ, and an emoji.**
 
 ## 6. Validation system and format registry
@@ -75,7 +75,9 @@ If you write new logic inside `SplitEditor` that doesn't need a widget, put it i
 - `_run_validation` validates the **whole file** and catches stray exceptions (e.g. `RecursionError`) into a `ValidationError`.
 - Live validation runs only when `len(self.raw) <= VALIDATE_AUTO_BYTES` (2 MB). Don't remove that guard. Move validation to a worker thread instead (roadmap).
 
-## 7. Increment 2: Welcome screen
+## 7. Increment 2: Welcome screen (DONE)
+
+*Implemented in `ui/welcome.py`, wired by `launch()` in `app.py`. The spec below is kept as the reference for how it must keep behaving.*
 
 **Goal:** a very simple welcome screen shown when the app opens, lasting **at most 5 seconds**.
 
@@ -112,11 +114,11 @@ Plus a small muted footer line: "Click or press any key to start".
 - When Markdown ships (§8), delete it from `COMING_SOON`. Because the registry now has it, the welcome screen lists it plainly. That is the only welcome-screen change needed. Do not edit the script by hand.
 
 **Acceptance**
-- [ ] Appears on launch and closes by itself within 5 s.
-- [ ] Click and keypress dismiss it, and the main window appears once, never twice.
-- [ ] Lists Text, CSV, JSON, XML, plus Markdown tagged "coming in the next update", before the Markdown increment.
-- [ ] `python -m split_editor file.txt` shows the welcome screen, then opens the file.
-- [ ] Offscreen test: build the widget, assert the text contains each registry name, fire the timer, assert `finished` emitted once.
+- [x] Appears on launch and closes by itself within 5 s.
+- [x] Click and keypress dismiss it, and the main window appears once, never twice.
+- [x] Lists Text, CSV, JSON, XML, plus Markdown tagged "coming in the next update", before the Markdown increment.
+- [x] `python -m split_editor file.txt` shows the welcome screen, then opens the file.
+- [x] Offscreen test: build the widget, assert the text contains each registry name, fire the timer, assert `finished` emitted once (`tests/test_welcome.py`).
 
 ## 8. Increment 3: Markdown support
 
@@ -200,7 +202,7 @@ Current layout (the package split is done; code was moved verbatim from the old 
 ```
 split_editor/
   __main__.py            # python -m split_editor
-  app.py                 # main(): QApplication, main window, command-line file
+  app.py                 # launch(path): welcome → main window; main(): QApplication + event loop
   core/                  # no Qt
     text.py              # split_lines, _joins, _clusters, normalize_newlines, ASTRAL_RE
     encoding.py          # ENCODINGS, detect_encoding
@@ -212,19 +214,20 @@ split_editor/
     txt.py csv_.py json_.py xml_.py   # one _validate_* each
     registry.py          # FORMATS (extension point #1), QT_FILTER; re-exports ValidationError
   ui/
-    theme.py             # colours, FONT_CANDIDATES, FALLBACK_FONTS
+    theme.py             # colours, FONT_CANDIDATES, FALLBACK_FONTS, font_families()
     pane.py              # PaneEdit
     find_panel.py        # FindReplaceMixin: find/replace/bulk delete (methods of SplitEditor)
+    welcome.py           # WelcomeScreen, available_formats, format_lines, COMING_SOON
     main_window.py       # SplitEditor: panes, paging, diff, validation, file handling
 tests/                   # test_text, test_encoding, test_diff, test_paging, test_search,
-                         # test_formats, test_architecture, test_ui (offscreen smoke)
+                         # test_formats, test_architecture, test_ui (offscreen smoke),
+                         # test_welcome
 pyproject.toml
 ```
 
 `ValidationError` lives in `formats/errors.py` and not in `registry.py`, because `registry.py` imports the validators and the validators raise `ValidationError`. Importing it from `registry` still works for callers (re-export).
 
-**Still to add with the upcoming increments** (create them in the same change as the feature, never as empty stubs):
-- Increment 2: `ui/welcome.py`, `tests/test_welcome.py`
+**Still to add with the upcoming increment** (create them in the same change as the feature, never as empty stubs):
 - Increment 3: `core/markdown.py`, `formats/md.py`, `ui/markdown_view.py`, `tests/test_markdown.py`, and `FormatSpec` in `formats/registry.py` (§6)
 
 `SplitEditor` is `class SplitEditor(FindReplaceMixin, QMainWindow)`. The mixin is plain Python and reaches host state through `self` (`loaded`, `page`, `edited_chunks`, `right`, `_timer`, `_sync_model`, `_refresh_diff`, `_range_selections`, `_goto`, `_n_pages`, `_orig_chunk`, `_replace_right`, `_dirty`, `_bulk_history`). Keep those names stable, or update the mixin in the same change.
@@ -233,7 +236,7 @@ When refactoring, **move code without changing behaviour** in one commit, then c
 
 ## 12. Testing expectations
 
-`tests/` exists and covers everything below except Markdown and the welcome screen (those arrive with their increments). Add to the matching file when you change behaviour.
+`tests/` exists and covers everything below except Markdown (its tests arrive with Increment 3). Add to the matching file when you change behaviour.
 
 - **`core/` and `formats/`**: pytest, no Qt, no display. Cover the following:
   - `split_lines`: empty text, no trailing newline, only newlines.
@@ -257,6 +260,9 @@ When refactoring, **move code without changing behaviour** in one commit, then c
 - Changing encoding re-decodes `self.raw` and **discards edits** (the user is asked first).
 - `_find_step` can switch pages via `_goto`, which calls `_sync_model`. Don't hold stale references to `self.edited_chunks[k]` across it.
 - Welcome screen: a blocked event loop delays its timer. Never load files or do heavy work while it is visible.
+- Welcome screen: `closeEvent` is the single exit (timer, click, key and window-manager close all call `close()`), and it emits `finished` behind the `_done` flag. Qt does not re-send close events to a hidden window, so test the guard by calling `closeEvent` directly. The timer is a `PreciseTimer` because the default coarse timer can be about 5% off, which matters for a hard 5 s limit.
+- Welcome screen: it uses `Qt.SplashScreen`, and some Linux window managers don't give such windows keyboard focus. Click-to-skip always works. Key-to-skip depends on `activateWindow()` being honoured, and tests can't prove it because `QTest` bypasses the window manager. Check on a real desktop after changing the window flags.
+- `launch()` returns `(welcome, windows)` and the caller must keep both alive: a top-level Qt widget whose last Python reference is dropped is destroyed.
 - Markdown rendered view: Qt's renderer is not GitHub's. Raw HTML, footnotes and syntax-highlighted code are not supported. Document differences rather than working around them.
 - Markdown paging: pages cut by line count, not by structure. Tables and lists can also be split across pages, so a rendered page may look slightly off. That is expected, and "All" fixes it.
 
@@ -290,9 +296,8 @@ When refactoring, **move code without changing behaviour** in one commit, then c
 
 ## 16. Roadmap pointer
 
-The canonical roadmap lives in `README.md`. Order of work for an agent (the package split and `core/` + `formats/` tests are already done):
-1. **Welcome screen** (§7).
-2. **Markdown support + left-pane toggle** (§8).
-3. In-place Save with atomic write.
-4. Worker threads for validation and search.
-5. Persist settings with `QSettings`, including the left-pane mode.
+The canonical roadmap lives in `README.md`. Order of work for an agent (the package split, `core/` + `formats/` tests and the welcome screen are already done):
+1. **Markdown support + left-pane toggle** (§8). Also delete the `COMING_SOON` entry in `ui/welcome.py`.
+2. In-place Save with atomic write.
+3. Worker threads for validation and search.
+4. Persist settings with `QSettings`, including the left-pane mode.

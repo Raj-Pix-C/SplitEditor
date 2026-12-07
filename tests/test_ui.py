@@ -3,16 +3,10 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
-
 from split_editor.ui.main_window import SplitEditor  # noqa: E402
 
 from .conftest import SAMPLE  # noqa: E402
 
-
-@pytest.fixture(scope="session")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 @pytest.fixture

@@ -19,7 +19,7 @@ A desktop app that shows a file **side by side with your edited copy**, so you a
 | XML      | `.xml`              | Available                      |
 | Markdown | `.md`, `.markdown`  | **Next increment** (see below) |
 
-## Welcome screen (upcoming)
+## Welcome screen
 
 When the app opens it shows a short welcome screen for **at most 5 seconds**, then goes straight to the editor. Click anywhere or press any key to skip it.
 
@@ -56,10 +56,11 @@ The list is generated from the supported-format registry, so it stays correct as
   - *Go to error* jumps to the right page, places the cursor and tints the line.
 - **Encoding picker**: auto-detects BOMs and UTF-8, falls back to latin-1, and can be overridden. Saving preserves the file's dominant line ending (LF or CRLF).
 - **Font picker**: lists Bengali-capable fonts, with sensible fallbacks for Arabic.
+- **Welcome screen**: shown for at most 5 seconds at launch (see above). The format list comes from the registry.
 
 **Upcoming**
 
-- **Welcome screen** (see above).
+
 - **Markdown editing** (see below).
 
 ## Markdown (next increment)
@@ -173,7 +174,7 @@ Then register it with one line in `split_editor/formats/registry.py`:
 FORMATS[".toml"] = ("TOML", _validate_toml)
 ```
 
-The Open/Save dialogs pick up the new extension automatically (and so will the welcome-screen list once it exists). When Markdown ships, entries become `FormatSpec(name, validate, renderer=None)`, and a format that sets a `renderer` (as Markdown will) gets the left-pane *Rendered* toggle.
+The Open/Save dialogs pick up the new extension automatically. When Markdown ships, entries become `FormatSpec(name, validate, renderer=None)`, and a format that sets a `renderer` (as Markdown will) gets the left-pane *Rendered* toggle.
 
 ## Known limitations
 
@@ -188,7 +189,7 @@ The Open/Save dialogs pick up the new extension automatically (and so will the w
 ## Roadmap
 
 **Increment 2: Welcome screen**
-- [ ] Welcome screen, max 5 s, skippable, with the supported-formats list and a thank-you
+- [x] Welcome screen, max 5 s, skippable, with the supported-formats list and a thank-you
 
 **Increment 3: Markdown**
 - [ ] `.md` / `.markdown` support (registry entry, validator, tests)
@@ -241,7 +242,8 @@ split_editor/
     ├── main_window.py # SplitEditor
     ├── pane.py        # PaneEdit
     ├── find_panel.py  # find / replace / bulk delete (mixed into SplitEditor)
-    └── theme.py       # colours, fonts
+    ├── welcome.py     # welcome screen
+    └── theme.py       # colours, font stack
 tests/                 # pytest: core, formats, architecture rules, UI smoke test
 pyproject.toml
 README.md
@@ -253,7 +255,6 @@ Added together with the upcoming increments:
 ```
 split_editor/core/markdown.py        # fence detection, heading counts (no rendering)
 split_editor/formats/md.py           # Markdown validator (never raises)
-split_editor/ui/welcome.py           # welcome screen
 split_editor/ui/markdown_view.py     # rendered left-pane widget
 ```
 
